@@ -67,7 +67,8 @@ pub const RETIRED_SECRETS: &[&str] = &["discord_webhook_url", "notify_webhook_ur
 
 /// Settings this version no longer has that held nothing secret. `config unset`
 /// removes them too, so that `doctor` can stop naming them as unknown.
-pub const RETIRED_SETTINGS: &[&str] = &["notify_discord", "channel_labels"];
+pub const RETIRED_SETTINGS: &[&str] =
+    &["notify_discord", "channel_labels", "workspace_label_prefix"];
 
 /// Whether `name` is a setting an older version wrote to the file.
 pub fn is_retired(name: &str) -> bool {
@@ -288,6 +289,7 @@ mod tests {
             dock_keep: Some(true),
             usage_tab: Some(true),
             id_labels: Some(true),
+            workspace_label_prefix: Some("[team]".into()),
             workspace_label: Some("[team] <workspace_name>".into()),
             parallax: Some(true),
             update_check: Some(true),

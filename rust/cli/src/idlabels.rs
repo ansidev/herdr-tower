@@ -117,6 +117,21 @@ fn generated_workspace_name<'a>(
 /// Desired display names, computed without I/O. Herdr's tab.list is in visual
 /// order; number is a stable identity, so the first listed tab gets the prefix.
 pub fn plan(workspaces: &[Workspace], tabs: &[Tab], panes: &[Pane], pane_ids: bool) -> Vec<Rename> {
+    plan_with_label(workspaces, tabs, panes, None, None, pane_ids)
+}
+
+/// `workspace_label` is the configured workspace label — a template, or a
+/// legacy prefix value — and `previous_label` the one the last pass used, so
+/// a label generated before a template change is still recognised by both
+/// fixed sides instead of being stripped or doubled.
+fn plan_with_label(
+    workspaces: &[Workspace],
+    tabs: &[Tab],
+    panes: &[Pane],
+    previous_label: Option<&str>,
+    workspace_label: Option<&str>,
+    pane_ids: bool,
+) -> Vec<Rename> {
     let mut out = Vec::new();
     out.extend(workspaces.iter().filter_map(|ws| {
         if !herdrx::is_workspace_id(&ws.workspace_id) {
@@ -139,7 +154,6 @@ pub fn plan(workspaces: &[Workspace], tabs: &[Tab], panes: &[Pane], pane_ids: bo
                 .map(str::to_string)
                 .unwrap_or_else(|| ws.display_label.trim_start_matches(' ').to_string());
             render_workspace_label(&template, &ws.workspace_id, &name)
-            herdrx::workspace_id_label(&ws.workspace_id, &ws.display_label)
         };
         (want != ws.display_label).then(|| Rename::Workspace {
             workspace_id: ws.workspace_id.clone(),
@@ -223,6 +237,7 @@ impl Reconciler {
         backend: &str,
         panes: &[Pane],
         enabled: bool,
+        workspace_label: Option<&str>,
         now: Instant,
     ) -> Vec<String> {
         if self
@@ -242,7 +257,17 @@ impl Reconciler {
             Err(e) => return self.once("workspace.list", &e).into_iter().collect(),
         };
         let mut lines = Vec::new();
-        for rename in plan(&workspaces, &tabs, panes, enabled) {
+        let mut workspace_rename_failed = false;
+        for rename in plan_with_label(
+            &workspaces,
+            &tabs,
+            panes,
+            self.workspace_labels
+                .get(backend)
+                .and_then(Option::as_deref),
+            workspace_label,
+            enabled,
+        ) {
             let (what, result) = match &rename {
                 Rename::Workspace {
                     workspace_id,
@@ -271,6 +296,7 @@ impl Reconciler {
         {
             self.workspace_labels
                 .insert(backend.to_string(), workspace_label.map(str::to_owned));
+        }
         lines
     }
 
@@ -368,6 +394,140 @@ mod tests {
                 "no idle writes"
             );
         }
+    }
+
+    #[test]
+    fn configured_workspace_label_replaces_the_id_format_and_preserves_name() {
+        // A legacy prefix value means `<prefix><workspace_name>`; once applied,
+        // both fixed sides of the active template recognise the generated
+        // label, so the same pass writes nothing.
+        let ws = [workspace("w2", "[w2]project")];
+        let got = plan_with_label(
+            &ws,
+            &[],
+            &[],
+            Some(tower_config::DEFAULT_WORKSPACE_LABEL),
+            Some("[team]"),
+            false,
+        );
+        assert_eq!(
+            got,
+            [Rename::Workspace {
+                workspace_id: "w2".into(),
+                label: "[team]project".into(),
+            }]
+        );
+        let (ws, _, _) = applied(&ws, &[], &[], &got);
+        assert!(plan_with_label(&ws, &[], &[], Some("[team]"), Some("[team]"), false).is_empty());
+        // Back on the default template the previous template still recognises
+        // its own generated label by both fixed sides, so only the template
+        // changes — the name is not doubled.
+        assert_eq!(
+            plan_with_label(&ws, &[], &[], Some("[team]"), None, false),
+            [Rename::Workspace {
+                workspace_id: "w2".into(),
+                label: "[w2]project".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn generated_workspace_label_is_recognized_by_both_template_sides() {
+        // `<workspace_name> [<workspace_id>]` applied once: the fixed text on
+        // both sides of the name proves the label was generated, so repeated
+        // reconciliation writes nothing.
+        let template = "<workspace_name> [<workspace_id>]";
+        let ws = [workspace("w7", "api [w7]")];
+        assert!(
+            plan_with_label(&ws, &[], &[], None, Some(template), false).is_empty(),
+            "already generated: no second rename"
+        );
+        // A workspace the template has not reached yet is rendered once.
+        let ws = [workspace("w8", "plain")];
+        let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
+        assert_eq!(
+            got,
+            [Rename::Workspace {
+                workspace_id: "w8".into(),
+                label: "plain [w8]".into(),
+            }]
+        );
+        let (ws, _, _) = applied(&ws, &[], &[], &got);
+        assert!(plan_with_label(&ws, &[], &[], None, Some(template), false).is_empty());
+    }
+
+    #[test]
+    fn partial_id_prefix_is_kept_when_the_template_does_not_fully_match() {
+        let template = "[<workspace_id>] <workspace_name> done";
+        let ws = [workspace("w2", "[w2] report")];
+        let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
+        assert_eq!(
+            got,
+            [Rename::Workspace {
+                workspace_id: "w2".into(),
+                label: "[w2] [w2] report done".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn workspace_label_matching_only_the_prefix_keeps_the_whole_label() {
+        // `[team] <workspace_name> done`: `[team] report` shares the leading
+        // fixed text but not the trailing one, so no full match exists and
+        // the entire display label becomes name content — nothing is
+        // stripped for sharing a prefix.
+        let template = "[team] <workspace_name> done";
+        let ws = [workspace("w2", "[team] report")];
+        let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
+        assert_eq!(
+            got,
+            [Rename::Workspace {
+                workspace_id: "w2".into(),
+                label: "[team] [team] report done".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn workspace_names_resembling_placeholders_or_prefixes_are_preserved() {
+        // Names that look like template syntax stay literal: IDs are
+        // substituted before the name is inserted, and a generated label is
+        // recognised by both fixed sides, so neither pass re-reads the name.
+        for name in [
+            "<workspace_id> literal",
+            "<workspace_name> nested",
+            "[team] report",
+        ] {
+            let ws = [workspace("w2", name)];
+            let got = plan_with_label(&ws, &[], &[], None, None, false);
+            let (ws, _, _) = applied(&ws, &[], &[], &got);
+            assert!(
+                plan_with_label(&ws, &[], &[], None, None, false).is_empty(),
+                "{name}: no idle writes"
+            );
+            assert!(
+                ws[0].display_label.ends_with(name),
+                "{name}: {}",
+                ws[0].display_label
+            );
+        }
+    }
+
+    #[test]
+    fn dock_workspace_stays_plain_under_a_custom_template() {
+        let template = "<workspace_name> [<workspace_id>]";
+        let docked = format!("[w9] {}", crate::dockcmd::LABEL);
+        let ws = [workspace("w9", &docked)];
+        let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
+        assert_eq!(
+            got,
+            [Rename::Workspace {
+                workspace_id: "w9".into(),
+                label: crate::dockcmd::LABEL.into(),
+            }]
+        );
+        let (ws, _, _) = applied(&ws, &[], &[], &got);
+        assert!(plan_with_label(&ws, &[], &[], None, Some(template), false).is_empty());
     }
 
     #[test]
@@ -631,10 +791,12 @@ mod tests {
         let h = Herdr::at(std::path::Path::new("/nonexistent/herdr.sock"));
         let mut r = Reconciler::default();
         let t0 = Instant::now();
-        assert_eq!(r.tick(&h, "b", &[], false, t0).len(), 1);
-        assert!(r.tick(&h, "b", &[], true, t0 + INTERVAL / 2).is_empty());
+        assert_eq!(r.tick(&h, "b", &[], false, None, t0).len(), 1);
+        assert!(r
+            .tick(&h, "b", &[], true, None, t0 + INTERVAL / 2)
+            .is_empty());
         assert!(
-            r.tick(&h, "b", &[], true, t0 + INTERVAL).is_empty(),
+            r.tick(&h, "b", &[], true, None, t0 + INTERVAL).is_empty(),
             "failure logged once"
         );
     }
@@ -691,9 +853,11 @@ mod tests {
         let h = Herdr::at(&socket);
         let mut r = Reconciler::default();
         let t0 = Instant::now();
-        assert!(r.tick(&h, "b", &[], false, t0).is_empty());
-        assert!(r.tick(&h, "b", &[], false, t0 + INTERVAL / 2).is_empty());
-        assert!(r.tick(&h, "b", &[], false, t0 + INTERVAL).is_empty());
+        assert!(r.tick(&h, "b", &[], false, None, t0).is_empty());
+        assert!(r
+            .tick(&h, "b", &[], false, None, t0 + INTERVAL / 2)
+            .is_empty());
+        assert!(r.tick(&h, "b", &[], false, None, t0 + INTERVAL).is_empty());
         let mut stop = std::os::unix::net::UnixStream::connect(&socket).unwrap();
         writeln!(stop, "{}", json!({"method": "test.stop"})).unwrap();
         assert_eq!(

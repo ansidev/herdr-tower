@@ -821,6 +821,7 @@ fn supervise_logged(
                                     &backend.id,
                                     &list,
                                     id_labels_on,
+                                    &cfg,
                                     std::time::Instant::now(),
                                 ) {
                                     log.line(&line);

@@ -66,6 +66,9 @@ pub struct Config {
     /// and the first tab always carry the workspace ID, independently of this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_labels: Option<bool>,
+    /// Prefix for reconciled workspace labels; unset keeps the workspace ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_label_prefix: Option<String>,
     /// The workspace label template: `<workspace_name>` once, `<workspace_id>`
     /// any number of times, everything else literal. Unset resolves through
     /// [`Config::workspace_label`], which also adopts an unambiguous legacy

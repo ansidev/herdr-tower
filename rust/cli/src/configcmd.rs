@@ -78,6 +78,14 @@ pub fn set(doc: &mut Value, name: &str, raw: &str) -> Result<&'static Key, Strin
     }
     let key = known(name)?;
     let value = keys::parse(key.kind, raw).map_err(|e| format!("{name}: {e}"))?;
+    if name == "workspace_label" {
+        let count = raw
+            .matches(tower_config::WORKSPACE_NAME_PLACEHOLDER)
+            .count();
+        if count != 1 {
+            return Err("workspace_label must contain exactly one <workspace_name>".into());
+        }
+    }
     if !doc.is_object() {
         return Err("config.json does not hold a JSON object".into());
     }
@@ -367,6 +375,67 @@ mod tests {
         assert!(enabled(&path), "on by default");
         assert!(run_in(&path, &["set", "update_check", "maybe"]).is_err());
         assert!(keys_text().contains("update_check"));
+    }
+
+    #[test]
+    fn workspace_label_template_can_be_set_got_and_unset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let template = "[<workspace_id>] <workspace_name> (#<workspace_id>)";
+        run_in(&path, &["set", "workspace_label", template]).unwrap();
+        assert_eq!(
+            run_in(&path, &["get", "workspace_label"]).unwrap(),
+            format!("{template}\n")
+        );
+        let cfg: Config = serde_json::from_value(read(&path).unwrap()).unwrap();
+        assert_eq!(cfg.workspace_label().as_ref(), template);
+        run_in(&path, &["unset", "workspace_label"]).unwrap();
+        let cfg: Config = serde_json::from_value(read(&path).unwrap()).unwrap();
+        assert_eq!(
+            cfg.workspace_label().as_ref(),
+            "[<workspace_id>]<workspace_name>"
+        );
+    }
+
+    #[test]
+    fn workspace_label_requires_exactly_one_name_placeholder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        for template in ["[team]", "<workspace_name> <workspace_name>"] {
+            let before = read(&path).unwrap();
+            let error = run_in(&path, &["set", "workspace_label", template]).unwrap_err();
+            assert!(error.contains("<workspace_name>"), "{error}");
+            assert_eq!(read(&path).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn workspace_label_accepts_zero_and_repeated_id_placeholders() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        for template in [
+            "project: <workspace_name>",
+            "<workspace_id>/<workspace_name>/<workspace_id>",
+        ] {
+            run_in(&path, &["set", "workspace_label", template]).unwrap();
+            let cfg: Config = serde_json::from_value(read(&path).unwrap()).unwrap();
+            assert_eq!(cfg.workspace_label().as_ref(), template);
+        }
+    }
+
+    #[test]
+    fn workspace_label_prefix_is_retired_for_new_writes_but_can_be_unset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"workspace_label_prefix":"[team]"}"#).unwrap();
+        let before = read(&path).unwrap();
+        assert!(run_in(&path, &["set", "workspace_label_prefix", "[new]"]).is_err());
+        assert_eq!(read(&path).unwrap(), before);
+        run_in(&path, &["unset", "workspace_label_prefix"]).unwrap();
+        assert!(!read(&path)
+            .unwrap()
+            .to_string()
+            .contains("workspace_label_prefix"));
     }
 
     #[test]
