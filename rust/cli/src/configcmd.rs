@@ -556,7 +556,10 @@ mod tests {
     }
 
     /// A valid value for each kind, as a person would type it.
-    fn sample(kind: keys::Kind) -> &'static str {
+    fn sample(name: &str, kind: keys::Kind) -> &'static str {
+        if name == "workspace_label" {
+            return "<workspace_name> [<workspace_id>]";
+        }
         match kind {
             keys::Kind::Text => "https://mac.tail.ts.net",
             keys::Kind::Bool => "on",
@@ -573,7 +576,7 @@ mod tests {
     fn what_get_prints_sets_the_same_value_again() {
         for k in keys::KEYS {
             let mut first = json!({});
-            set(&mut first, k.name, sample(k.kind)).unwrap_or_else(|e| panic!("{}: {e}", k.name));
+            set(&mut first, k.name, sample(k.name, k.kind)).unwrap_or_else(|e| panic!("{}: {e}", k.name));
             let printed = get(&first, Some(k.name), true).unwrap();
             let mut second = json!({});
             set(&mut second, k.name, &printed)
@@ -590,7 +593,7 @@ mod tests {
         let original = json!({"future_key": [1, 2], "notify_macos": false});
         for k in keys::KEYS.iter().filter(|k| k.name != "notify_macos") {
             let mut doc = original.clone();
-            set(&mut doc, k.name, sample(k.kind)).unwrap();
+            set(&mut doc, k.name, sample(k.name, k.kind)).unwrap();
             assert_ne!(doc, original, "{}", k.name);
             assert!(unset(&mut doc, k.name).unwrap(), "{}", k.name);
             assert_eq!(doc, original, "{}", k.name);
@@ -602,9 +605,9 @@ mod tests {
     fn set_is_idempotent() {
         for k in keys::KEYS {
             let mut once = json!({});
-            set(&mut once, k.name, sample(k.kind)).unwrap();
+            set(&mut once, k.name, sample(k.name, k.kind)).unwrap();
             let mut twice = once.clone();
-            set(&mut twice, k.name, sample(k.kind)).unwrap();
+            set(&mut twice, k.name, sample(k.name, k.kind)).unwrap();
             assert_eq!(once, twice, "{}", k.name);
         }
     }
