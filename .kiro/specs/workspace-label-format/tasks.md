@@ -46,7 +46,7 @@
   - _Boundary: Supervisor integration_
   - _Requirements: 1.1, 1.2, 2.1_
 
-- [ ] 3.2 Verify the integrated config-to-label behavior.
+- [x] 3.2 Verify the integrated config-to-label behavior.
   - Add or update a focused integration assertion showing that a configured template reaches workspace planning and yields the expected display label.
   - Confirm unchanged template input does not produce an extra workspace rename.
   - Observable completion: the integration assertion covers the configured output and idempotent second pass.

@@ -1941,7 +1941,8 @@ mod tests {
         let listener = UnixListener::bind(&socket).unwrap();
         let server = std::thread::spawn(move || {
             let mut calls = Vec::new();
-            for _ in 0..3 {
+            let mut label = "project".to_string();
+            for _ in 0..8 {
                 let mut conn = listener.incoming().next().unwrap().unwrap();
                 let mut line = String::new();
                 BufReader::new(conn.try_clone().unwrap()).read_line(&mut line).unwrap();
@@ -1950,25 +1951,56 @@ mod tests {
                 calls.push(method.to_string());
                 let result = match method {
                     "tab.list" => serde_json::json!({"tabs": []}),
-                    "workspace.list" => serde_json::json!({"workspaces": [{"workspace_id":"w7", "label":"project"}]}),
+                    "workspace.list" => serde_json::json!({"workspaces": [{"workspace_id":"w7", "label":label}]}),
                     "workspace.rename" => {
-                        assert_eq!(req["params"]["label"], "project · w7");
+                        label = req["params"]["label"].as_str().unwrap().to_string();
                         serde_json::json!({})
                     }
                     _ => panic!("unexpected call {method}"),
                 };
                 writeln!(conn, "{}", serde_json::json!({"id":req["id"], "result":result})).unwrap();
             }
-            calls
+            (calls, label)
         });
         let h = Herdr::at(&socket);
-        let cfg = tower_config::Config {
+        let mut reconciler = crate::idlabels::Reconciler::default();
+        let default_cfg = tower_config::Config::default();
+        let t0 = std::time::Instant::now();
+        reconcile_workspace_labels(&mut reconciler, &h, "b", &[], false, &default_cfg, t0);
+
+        let configured_cfg = tower_config::Config {
             workspace_label: Some("<workspace_name> · <workspace_id>".into()),
             ..Default::default()
         };
-        let mut reconciler = crate::idlabels::Reconciler::default();
-        reconcile_workspace_labels(&mut reconciler, &h, "b", &[], false, &cfg, std::time::Instant::now());
-        assert_eq!(server.join().unwrap(), ["tab.list", "workspace.list", "workspace.rename"]);
+        reconcile_workspace_labels(
+            &mut reconciler,
+            &h,
+            "b",
+            &[],
+            false,
+            &configured_cfg,
+            t0 + crate::idlabels::INTERVAL,
+        );
+        reconcile_workspace_labels(
+            &mut reconciler,
+            &h,
+            "b",
+            &[],
+            false,
+            &configured_cfg,
+            t0 + 2 * crate::idlabels::INTERVAL,
+        );
+
+        let (calls, label) = server.join().unwrap();
+        assert_eq!(label, "project · w7");
+        assert_eq!(
+            calls,
+            [
+                "tab.list", "workspace.list", "workspace.rename",
+                "tab.list", "workspace.list", "workspace.rename",
+                "tab.list", "workspace.list",
+            ]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
