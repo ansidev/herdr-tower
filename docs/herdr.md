@@ -33,6 +33,26 @@ not ID order or the focused tab. After renaming, moving or closing tabs, the
 resident supervisor restores this within about ten seconds. Repeated and stale
 coordinate prefixes are replaced; ordinary brackets such as `[wip]` are kept.
 
+Workspace labels use a configurable template. The default is
+`[<workspace_id>]<workspace_name>`; `<workspace_name>` must appear exactly once,
+and `<workspace_id>` may appear zero or more times. All other text is literal.
+To configure one, run:
+
+```bash
+herdr-tower config set workspace_label '<workspace_name> — <workspace_id>'
+```
+
+Unsetting the setting restores the default template. The former
+`workspace_label_prefix` setting is retired for new writes and can be unset,
+but it is no longer accepted by `config set`. Existing values with neither
+placeholder are adopted as `<old-prefix><workspace_name>`; values containing
+either placeholder are ambiguous and resolve to the default. An explicit
+`workspace_label` takes precedence over a stored legacy prefix.
+
+If the template changes while the supervisor is stopped, labels created with a
+previous custom template may keep that format until the running supervisor can
+reconcile them; there is no persisted history of the prior template.
+
 This uses the existing ten-second reconcile, with one additional workspace-list
 read per server. The planner visits each workspace and tab once and only renames
 labels that differ. An unchanged pass sends no rename requests.

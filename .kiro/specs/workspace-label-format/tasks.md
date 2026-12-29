@@ -9,7 +9,7 @@
   - _Boundary: Workspace label config_
   - _Requirements: 1.2, 1.6, 3.1, 3.2_
 
-- [ ] 1.2 Register, validate, and document the setting.
+- [x] 1.2 Register, validate, and document the setting.
   - Register `workspace_label` as a text setting and retire `workspace_label_prefix` for new writes while preserving unset support.
   - Reject templates without exactly one `<workspace_name>` and accept zero or more `<workspace_id>` placeholders; retain other template text literally.
   - Add config command tests for set/get/unset, malformed name-placeholder counts, and zero/repeated ID placeholders.

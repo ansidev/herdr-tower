@@ -73,6 +73,9 @@ fn still_loads(doc: &Value) -> Result<(), String> {
 
 /// `set`: the value, parsed by the key's type, at the dotted key.
 pub fn set(doc: &mut Value, name: &str, raw: &str) -> Result<&'static Key, String> {
+    if name == "workspace_label_prefix" {
+        return Err("workspace_label_prefix is retired; use workspace_label".into());
+    }
     let key = known(name)?;
     let value = keys::parse(key.kind, raw).map_err(|e| format!("{name}: {e}"))?;
     if !doc.is_object() {

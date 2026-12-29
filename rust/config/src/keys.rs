@@ -275,6 +275,10 @@ mod tests {
     use crate::{Config, McpConfig};
     use serde_json::json;
 
+    /// `workspace_label_prefix` stays on `Config` only so an older file's value
+    /// can still be read and converted; it is retired, not a writable setting.
+    const LEGACY_ONLY_FIELDS: &[&str] = &["workspace_label_prefix"];
+
     /// Every field of `Config`, set — a struct literal with no `..Default`, so
     /// a new field fails to compile here until it is given a row in `KEYS`.
     fn full() -> Config {
@@ -319,6 +323,7 @@ mod tests {
                 fields.push(k.clone());
             }
         }
+        fields.retain(|f| !LEGACY_ONLY_FIELDS.contains(&f.as_str()));
         fields.sort();
         let mut names: Vec<String> = KEYS.iter().map(|k| k.name.to_string()).collect();
         names.sort();
