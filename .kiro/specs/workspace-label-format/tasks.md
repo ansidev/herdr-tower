@@ -20,7 +20,7 @@
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 3.2, 3.3_
 
 - [ ] 2. Implement safe template-based workspace reconciliation.
-- [ ] 2.1 Render the configured workspace label template.
+- [x] 2.1 Render the configured workspace label template.
   - Replace the single `<workspace_name>` with the normalized existing name and each `<workspace_id>` with the current workspace ID.
   - Preserve all other template text literally.
   - Add focused tests for default output, custom name/ID placement, and repeated ID placeholders.

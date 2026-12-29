@@ -67,6 +67,17 @@ pub fn exempt_tabs<'a>(tabs: &'a [Tab], panes: &'a [Pane]) -> HashSet<&'a str> {
         .collect()
 }
 
+/// Render a workspace label template for one workspace: every
+/// `<workspace_id>` in the template text takes the workspace's ID, then the
+/// single `<workspace_name>` takes the normalized existing name. IDs are
+/// substituted before the name is inserted, so name text that resembles a
+/// placeholder stays literal; all other template text is preserved verbatim.
+pub fn render_workspace_label(template: &str, workspace_id: &str, name: &str) -> String {
+    template
+        .replace(tower_config::WORKSPACE_ID_PLACEHOLDER, workspace_id)
+        .replacen(tower_config::WORKSPACE_NAME_PLACEHOLDER, name, 1)
+}
+
 /// Desired display names, computed without I/O. Herdr's tab.list is in visual
 /// order; number is a stable identity, so the first listed tab gets the prefix.
 pub fn plan(workspaces: &[Workspace], tabs: &[Tab], panes: &[Pane], pane_ids: bool) -> Vec<Rename> {
@@ -296,6 +307,74 @@ mod tests {
                 "no idle writes"
             );
         }
+    }
+
+    #[test]
+    fn workspace_template_default_output_matches_id_prefix_format() {
+        assert_eq!(
+            render_workspace_label(
+                tower_config::DEFAULT_WORKSPACE_LABEL,
+                "w2",
+                "project",
+            ),
+            "[w2]project"
+        );
+    }
+
+    #[test]
+    fn workspace_template_places_name_and_id_where_the_template_puts_them() {
+        assert_eq!(
+            render_workspace_label("<workspace_name> · <workspace_id>", "w7", "api"),
+            "api · w7"
+        );
+        // Zero `<workspace_id>` placeholders: the ID simply does not appear.
+        assert_eq!(
+            render_workspace_label("repo: <workspace_name>!", "w7", "api"),
+            "repo: api!"
+        );
+        // Literal text around the placeholders is preserved verbatim.
+        assert_eq!(
+            render_workspace_label(
+                "[<workspace_id>] <workspace_name> (was <workspace_id>)",
+                "w7",
+                "api",
+            ),
+            "[w7] api (was w7)"
+        );
+    }
+
+    #[test]
+    fn workspace_template_repeats_every_id_placeholder() {
+        assert_eq!(
+            render_workspace_label(
+                "<workspace_id>/<workspace_name>/<workspace_id>",
+                "w3B",
+                "tower",
+            ),
+            "w3B/tower/w3B"
+        );
+    }
+
+    #[test]
+    fn workspace_template_name_text_resembling_a_placeholder_stays_literal() {
+        // IDs are substituted in the template before the name is inserted, so
+        // a name holding placeholder-like text is never re-scanned.
+        assert_eq!(
+            render_workspace_label(
+                "[<workspace_id>]<workspace_name>",
+                "w2",
+                "<workspace_id> literal",
+            ),
+            "[w2]<workspace_id> literal"
+        );
+        assert_eq!(
+            render_workspace_label(
+                "<workspace_name>",
+                "w2",
+                "<workspace_name> nested",
+            ),
+            "<workspace_name> nested"
+        );
     }
 
     #[test]
