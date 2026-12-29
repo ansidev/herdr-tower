@@ -106,6 +106,12 @@ pub const KEYS: &[Key] = &[
         about: "put each herdr pane's ID in front of its name, `[w2:p1] name` (default true)",
     },
     Key {
+        name: "workspace_label",
+        kind: Kind::Text,
+        applies: "on the supervisor's next pass",
+        about: "workspace label template: <workspace_name> once, <workspace_id> any times (default `[<workspace_id>]<workspace_name>`)",
+    },
+    Key {
         name: "parallax",
         kind: Kind::Bool,
         applies: "on the supervisor's next poll",
@@ -278,6 +284,7 @@ mod tests {
             dock_keep: Some(true),
             usage_tab: Some(true),
             id_labels: Some(true),
+            workspace_label: Some("[team] <workspace_name>".into()),
             parallax: Some(true),
             update_check: Some(true),
             usage_guard_5h: Some("25".into()),

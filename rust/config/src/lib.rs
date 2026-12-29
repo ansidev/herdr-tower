@@ -7,6 +7,7 @@
 //! — the tower runs on defaults. Configuration that can break the tool by being
 //! absent is configuration that should not exist.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -19,6 +20,17 @@ pub const DEFAULT_PREVIEW_TICK: Duration = Duration::from_secs(1);
 
 /// [`Config::wait_reminder`] when nothing is set.
 pub const DEFAULT_WAIT_RENOTIFY: Duration = Duration::from_secs(15 * 60);
+
+/// [`Config::workspace_label`] when nothing is set: the workspace ID in
+/// brackets before the name, the output the tower has always produced.
+pub const DEFAULT_WORKSPACE_LABEL: &str = "[<workspace_id>]<workspace_name>";
+
+/// The name placeholder every workspace label template must carry exactly
+/// once.
+pub const WORKSPACE_NAME_PLACEHOLDER: &str = "<workspace_name>";
+
+/// The workspace ID placeholder a template may repeat any number of times.
+pub const WORKSPACE_ID_PLACEHOLDER: &str = "<workspace_id>";
 
 /// The shortest [`Config::wait_reminder`]: a reminder a few seconds after the
 /// first notification is only a duplicate of it.
@@ -54,6 +66,12 @@ pub struct Config {
     /// and the first tab always carry the workspace ID, independently of this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_labels: Option<bool>,
+    /// The workspace label template: `<workspace_name>` once, `<workspace_id>`
+    /// any number of times, everything else literal. Unset resolves through
+    /// [`Config::workspace_label`], which also adopts an unambiguous legacy
+    /// `workspace_label_prefix`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_label: Option<String>,
     /// Whether the supervisor reads Parallax Browser's open handoffs — its
     /// agents asking for the person — and the tower shows them beside its
     /// own. On unless set: nothing is asked of a machine without Parallax,
@@ -328,6 +346,28 @@ impl Config {
     /// Whether the dock workspace carries the usage tab.
     pub fn usage_tab_enabled(&self) -> bool {
         self.usage_tab.unwrap_or(false)
+    }
+
+    /// The workspace label template in effect.
+    ///
+    /// An explicit `workspace_label` wins. Otherwise a stored
+    /// `workspace_label_prefix` that holds neither placeholder converts to
+    /// `<old-prefix><workspace_name>`, preserving what the old setting meant;
+    /// a value already containing `<workspace_name>` or `<workspace_id>` is
+    /// ambiguous under the new syntax and resolves to
+    /// [`DEFAULT_WORKSPACE_LABEL`]. With neither key set, the default applies.
+    pub fn workspace_label(&self) -> Cow<'_, str> {
+        if let Some(template) = &self.workspace_label {
+            return Cow::Borrowed(template.as_str());
+        }
+        if let Some(prefix) = &self.workspace_label_prefix {
+            if !prefix.contains(WORKSPACE_NAME_PLACEHOLDER)
+                && !prefix.contains(WORKSPACE_ID_PLACEHOLDER)
+            {
+                return Cow::Owned(format!("{prefix}{WORKSPACE_NAME_PLACEHOLDER}"));
+            }
+        }
+        Cow::Borrowed(DEFAULT_WORKSPACE_LABEL)
     }
 
     /// Whether tabs and panes carry their herdr IDs in their names.
@@ -865,6 +905,54 @@ mod tests {
         let parsed: Config = serde_json::from_slice(b"{ not json").unwrap_or_default();
         assert_eq!(parsed.preview_tick(), DEFAULT_PREVIEW_TICK);
         assert!(p.exists());
+    }
+
+    /// The workspace label template resolves while loading: unset is the
+    /// documented default, a legacy `workspace_label_prefix` holding no
+    /// placeholder converts to `<old-prefix><workspace_name>`, a value that
+    /// already speaks the new placeholder syntax is ambiguous and falls back
+    /// to the default, and an explicit `workspace_label` always wins.
+    #[test]
+    fn workspace_label_resolves_default_legacy_conversion_and_new_key() {
+        let template = |body: &[u8]| parse_checked(body).0.workspace_label().into_owned();
+        for (body, want) in [
+            (br#"{}"#.as_slice(), "[<workspace_id>]<workspace_name>"),
+            (
+                br#"{"workspace_label_prefix":"[team]"}"#.as_slice(),
+                "[team]<workspace_name>",
+            ),
+            (
+                br#"{"workspace_label_prefix":""}"#.as_slice(),
+                "<workspace_name>",
+            ),
+            (
+                br#"{"workspace_label_prefix":"<workspace_name>"}"#.as_slice(),
+                "[<workspace_id>]<workspace_name>",
+            ),
+            (
+                br#"{"workspace_label_prefix":"[<workspace_id>]"}"#.as_slice(),
+                "[<workspace_id>]<workspace_name>",
+            ),
+            (
+                br#"{"workspace_label_prefix":"a <workspace_name> b"}"#.as_slice(),
+                "[<workspace_id>]<workspace_name>",
+            ),
+            (
+                br#"{"workspace_label":"<workspace_name> @ <workspace_id>","workspace_label_prefix":"[team]"}"#.as_slice(),
+                "<workspace_name> @ <workspace_id>",
+            ),
+            (
+                br#"{"workspace_label":"","workspace_label_prefix":"[team]"}"#.as_slice(),
+                "",
+            ),
+        ] {
+            assert_eq!(
+                template(body),
+                want,
+                "body: {}",
+                String::from_utf8_lossy(body)
+            );
+        }
     }
 
     #[test]
