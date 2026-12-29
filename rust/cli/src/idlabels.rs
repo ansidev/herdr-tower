@@ -78,6 +78,42 @@ pub fn render_workspace_label(template: &str, workspace_id: &str, name: &str) ->
         .replacen(tower_config::WORKSPACE_NAME_PLACEHOLDER, name, 1)
 }
 
+/// The template a configured workspace label means: the text itself when it
+/// already is a template, a legacy `workspace_label_prefix` value — which
+/// carries no placeholder — as `<prefix><workspace_name>`, and
+/// [`tower_config::DEFAULT_WORKSPACE_LABEL`] when nothing is set.
+fn workspace_label_template(configured: Option<&str>) -> std::borrow::Cow<'_, str> {
+    match configured {
+        Some(label) if label.contains(tower_config::WORKSPACE_NAME_PLACEHOLDER) => {
+            std::borrow::Cow::Borrowed(label)
+        }
+        Some(prefix) => std::borrow::Cow::Owned(format!(
+            "{prefix}{}",
+            tower_config::WORKSPACE_NAME_PLACEHOLDER
+        )),
+        None => std::borrow::Cow::Borrowed(tower_config::DEFAULT_WORKSPACE_LABEL),
+    }
+}
+
+/// The name a display label carries when it is exactly what `template`
+/// renders for `workspace_id`: the text between the template's two fixed
+/// sides, with every `<workspace_id>` expanded for this workspace. `None`
+/// when the label is not a full match — sharing only the leading or only
+/// the trailing fixed text proves nothing, so a label that merely resembles
+/// generated output is never stripped.
+fn generated_workspace_name<'a>(
+    template: &str,
+    workspace_id: &str,
+    display_label: &'a str,
+) -> Option<&'a str> {
+    let (before, after) = template.split_once(tower_config::WORKSPACE_NAME_PLACEHOLDER)?;
+    let before = before.replace(tower_config::WORKSPACE_ID_PLACEHOLDER, workspace_id);
+    let after = after.replace(tower_config::WORKSPACE_ID_PLACEHOLDER, workspace_id);
+    display_label
+        .strip_prefix(before.as_str())?
+        .strip_suffix(after.as_str())
+}
+
 /// Desired display names, computed without I/O. Herdr's tab.list is in visual
 /// order; number is a stable identity, so the first listed tab gets the prefix.
 pub fn plan(workspaces: &[Workspace], tabs: &[Tab], panes: &[Pane], pane_ids: bool) -> Vec<Rename> {
@@ -86,10 +122,23 @@ pub fn plan(workspaces: &[Workspace], tabs: &[Tab], panes: &[Pane], pane_ids: bo
         if !herdrx::is_workspace_id(&ws.workspace_id) {
             return None;
         }
-        let plain = herdrx::plain_display_label(&ws.display_label);
-        let want = if plain == crate::dockcmd::LABEL {
-            plain.to_string()
+        let want = if herdrx::plain_display_label(&ws.display_label) == crate::dockcmd::LABEL {
+            crate::dockcmd::LABEL.to_string()
         } else {
+            let template = workspace_label_template(workspace_label);
+            let name = generated_workspace_name(&template, &ws.workspace_id, &ws.display_label)
+                .or_else(|| {
+                    previous_label.and_then(|previous| {
+                        generated_workspace_name(
+                            &workspace_label_template(Some(previous)),
+                            &ws.workspace_id,
+                            &ws.display_label,
+                        )
+                    })
+                })
+                .map(str::to_string)
+                .unwrap_or_else(|| ws.display_label.trim_start_matches(' ').to_string());
+            render_workspace_label(&template, &ws.workspace_id, &name)
             herdrx::workspace_id_label(&ws.workspace_id, &ws.display_label)
         };
         (want != ws.display_label).then(|| Rename::Workspace {
@@ -151,12 +200,15 @@ pub fn plan(workspaces: &[Workspace], tabs: &[Tab], panes: &[Pane], pane_ids: bo
     out
 }
 
-/// The supervisor's side: when each server was last reconciled, and which
-/// kinds of failure have been logged already.
+/// The supervisor's side: when each server was last reconciled, which kinds
+/// of failure have been logged already, and the workspace label template
+/// each server last reconciled under — a template change must not make one
+/// backend's tick hide the old template another backend's labels still need.
 #[derive(Default)]
 pub struct Reconciler {
     last: HashMap<String, Instant>,
     logged: HashSet<String>,
+    workspace_labels: HashMap<String, Option<String>>,
 }
 
 impl Reconciler {
@@ -207,9 +259,18 @@ impl Reconciler {
                 } => ("pane.rename", h.clear_pane_name(pane_id)),
             };
             if let Err(e) = result {
+                workspace_rename_failed |= matches!(&rename, Rename::Workspace { .. });
                 lines.extend(self.once(what, &e));
             }
         }
+        if !workspace_rename_failed && self
+            .workspace_labels
+            .get(backend)
+            .and_then(Option::as_deref)
+            != workspace_label
+        {
+            self.workspace_labels
+                .insert(backend.to_string(), workspace_label.map(str::to_owned));
         lines
     }
 
@@ -646,6 +707,160 @@ mod tests {
                 "workspace.list"
             ]
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_workspace_rename_keeps_previous_template_for_retry() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+
+        let dir = std::env::temp_dir().join(format!("idl-retry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("h.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut label = "project".to_string();
+            let mut failed_once = false;
+            let mut calls = Vec::new();
+            for conn in listener.incoming() {
+                let mut conn = conn.unwrap();
+                conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut line = String::new();
+                BufReader::new(conn.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let method = req["method"].as_str().unwrap();
+                if method == "test.stop" {
+                    break;
+                }
+                let body = match method {
+                    "tab.list" => json!({"tabs": []}),
+                    "workspace.list" => json!({"workspaces":[{"workspace_id":"wF", "label":label}]}),
+                    "workspace.rename" if !failed_once && req["params"]["label"] == "project@wF" => {
+                        failed_once = true;
+                        calls.push(method.to_string());
+                        writeln!(conn, "{}", json!({"id":req["id"],"error":{
+                            "code":"temporary_failure", "message":"try again"}})).unwrap();
+                        continue;
+                    }
+                    "workspace.rename" => {
+                        label = req["params"]["label"].as_str().unwrap().to_string();
+                        json!({})
+                    }
+                    _ => panic!("unexpected call {method}"),
+                };
+                calls.push(method.to_string());
+                writeln!(conn, "{}", json!({"id":req["id"],"result":body})).unwrap();
+            }
+            (label, calls)
+        });
+
+        let h = Herdr::at(&socket);
+        let mut r = Reconciler::default();
+        let t0 = Instant::now();
+        let old = "<workspace_id>|<workspace_name>";
+        let new = "<workspace_name>@<workspace_id>";
+        let first = r.tick(&h, "retry", &[], false, Some(old), t0);
+        assert!(first.is_empty(), "{first:?}");
+        assert!(r.tick(&h, "retry", &[], false, Some(new), t0 + INTERVAL).len() > 0);
+        assert!(r
+            .tick(&h, "retry", &[], false, Some(new), t0 + INTERVAL * 2)
+            .is_empty());
+
+        let mut stop = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+        writeln!(stop, "{}", json!({"method": "test.stop"})).unwrap();
+        let (label, calls) = server.join().unwrap();
+        assert_eq!(label, "project@wF");
+        assert_eq!(calls.iter().filter(|call| *call == "workspace.rename").count(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn previous_workspace_label_is_remembered_per_backend() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::sync::{Arc, Mutex};
+
+        let dir = std::env::temp_dir().join(format!("idl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // One fake Herdr per backend: workspace.list reports the label the
+        // last rename wrote, workspace.rename stores it, tab.list is empty.
+        let serve = |name: &str, ws_id: &str| {
+            let socket = dir.join(name);
+            let listener = UnixListener::bind(&socket).unwrap();
+            let held = Arc::new(Mutex::new("project".to_string()));
+            let shared = held.clone();
+            let ws = ws_id.to_string();
+            let handle = std::thread::spawn(move || {
+                for conn in listener.incoming() {
+                    let mut conn = conn.unwrap();
+                    conn.set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
+                    let mut line = String::new();
+                    BufReader::new(conn.try_clone().unwrap())
+                        .read_line(&mut line)
+                        .unwrap();
+                    let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    let method = req["method"].as_str().unwrap();
+                    if method == "test.stop" {
+                        break;
+                    }
+                    let body = match method {
+                        "tab.list" => json!({"tabs": []}),
+                        "workspace.list" => json!({"workspaces":[{"workspace_id": ws,
+                            "label": *shared.lock().unwrap()}]}),
+                        "workspace.rename" => {
+                            *shared.lock().unwrap() =
+                                req["params"]["label"].as_str().unwrap().to_string();
+                            json!({})
+                        }
+                        _ => panic!("unexpected call {method}"),
+                    };
+                    writeln!(conn, "{}", json!({"id":req["id"],"result":body})).unwrap();
+                }
+                shared.lock().unwrap().clone()
+            });
+            (Herdr::at(&socket), handle, held)
+        };
+        let (ha, ja, la) = serve("a.sock", "wA");
+        let (hb, jb, lb) = serve("b.sock", "wB");
+
+        let mut r = Reconciler::default();
+        let t0 = Instant::now();
+        let old = "<workspace_id>|<workspace_name>";
+        let new = "<workspace_name>@<workspace_id>";
+        // Both backends reconcile while the old template is configured.
+        assert!(r.tick(&ha, "a", &[], false, Some(old), t0).is_empty());
+        assert!(r.tick(&hb, "b", &[], false, Some(old), t0).is_empty());
+        assert_eq!(*la.lock().unwrap(), "wA|project");
+        assert_eq!(*lb.lock().unwrap(), "wB|project");
+        // The template changes live. Backend a ticks first; backend b still
+        // shows labels the old template generated and must recognise them by
+        // its own previous template, not the one backend a just recorded.
+        assert!(r
+            .tick(&ha, "a", &[], false, Some(new), t0 + INTERVAL)
+            .is_empty());
+        assert!(r
+            .tick(&hb, "b", &[], false, Some(new), t0 + INTERVAL)
+            .is_empty());
+        assert_eq!(*la.lock().unwrap(), "project@wA");
+        assert_eq!(*lb.lock().unwrap(), "project@wB");
+
+        // Keep the stop sockets open until the servers are done: a peer that
+        // already closed makes the accepted socket's set_read_timeout fail.
+        let mut stops = Vec::new();
+        for socket in [dir.join("a.sock"), dir.join("b.sock")] {
+            let mut stop = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+            writeln!(stop, "{}", json!({"method": "test.stop"})).unwrap();
+            stops.push(stop);
+        }
+        assert_eq!(ja.join().unwrap(), "project@wA");
+        assert_eq!(jb.join().unwrap(), "project@wB");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

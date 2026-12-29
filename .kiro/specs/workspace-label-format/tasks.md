@@ -28,7 +28,7 @@
   - _Boundary: Workspace label planner_
   - _Requirements: 1.4, 1.5, 1.6, 2.1_
 
-- [ ] 2.2 Match generated labels without stripping workspace-name content.
+- [x] 2.2 Match generated labels without stripping workspace-name content.
   - Recognize an existing generated label only when the fixed text on both sides of the name matches the active template for that workspace ID.
   - Preserve full label content when it is not a complete match; keep the reserved dock workspace plain and leave tab/pane behavior unchanged.
   - Add tests for repeat reconciliation, prefix-like and placeholder-like names, non-full matches, and the dock exception.
