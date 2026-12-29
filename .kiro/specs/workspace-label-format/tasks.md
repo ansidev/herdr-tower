@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. Establish the workspace label configuration contract.
+- [x] 1. Establish the workspace label configuration contract.
 - [x] 1.1 Store the template and resolve legacy prefix values.
   - Add `workspace_label` with the existing default output and define precedence over stored `workspace_label_prefix` values.
   - Convert legacy values without either supported placeholder to `<old-prefix><workspace_name>`; for ambiguous values, use the default unless the new key is present.
@@ -19,7 +19,7 @@
   - _Boundary: Workspace label config, Setting documentation_
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 3.2, 3.3_
 
-- [ ] 2. Implement safe template-based workspace reconciliation.
+- [x] 2. Implement safe template-based workspace reconciliation.
 - [x] 2.1 Render the configured workspace label template.
   - Replace the single `<workspace_name>` with the normalized existing name and each `<workspace_id>` with the current workspace ID.
   - Preserve all other template text literally.
@@ -37,7 +37,7 @@
   - _Boundary: Workspace label planner_
   - _Requirements: 2.2, 2.3, 2.4, 2.5_
 
-- [ ] 3. Connect the effective template to the supervisor.
+- [x] 3. Connect the effective template to the supervisor.
 - [x] 3.1 Pass the effective config value into workspace reconciliation.
   - Replace the old prefix input with the resolved template at the existing supervisor call site.
   - Keep tab and pane inputs and behavior on their existing paths.
