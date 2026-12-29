@@ -58,6 +58,20 @@ fn describes_a_state(reason: &str) -> bool {
 const SUPERVISOR_LOCK: &str = "loop-supervisor.lock";
 const FALLBACK_POLL: Duration = Duration::from_secs(2);
 
+/// Runs one supervisor label pass with the effective workspace template.
+fn reconcile_workspace_labels(
+    reconciler: &mut crate::idlabels::Reconciler,
+    h: &Herdr,
+    backend: &str,
+    panes: &[Pane],
+    enabled: bool,
+    cfg: &tower_config::Config,
+    now: std::time::Instant,
+) -> Vec<String> {
+    let workspace_label = cfg.workspace_label();
+    reconciler.tick(h, backend, panes, enabled, Some(workspace_label.as_ref()), now)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dispatch {
     pub agent_id: String,
@@ -801,7 +815,8 @@ fn supervise_logged(
                                 // IDs, from the list just read. Throttled
                                 // inside, best effort, and silent after the
                                 // first failure of each kind.
-                                for line in id_labels.tick(
+                                for line in reconcile_workspace_labels(
+                                    &mut id_labels,
                                     &h,
                                     &backend.id,
                                     &list,
@@ -1913,6 +1928,49 @@ fn config_log_lines(logged: &mut Vec<String>, now: Vec<String>) -> Vec<String> {
 mod tests {
     use super::*;
     use tower_state::PaneRef;
+
+    #[cfg(unix)]
+    #[test]
+    fn configured_workspace_label_reaches_reconciler() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+
+        let dir = std::env::temp_dir().join(format!("loop-label-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("h.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut calls = Vec::new();
+            for _ in 0..3 {
+                let mut conn = listener.incoming().next().unwrap().unwrap();
+                let mut line = String::new();
+                BufReader::new(conn.try_clone().unwrap()).read_line(&mut line).unwrap();
+                let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let method = req["method"].as_str().unwrap();
+                calls.push(method.to_string());
+                let result = match method {
+                    "tab.list" => serde_json::json!({"tabs": []}),
+                    "workspace.list" => serde_json::json!({"workspaces": [{"workspace_id":"w7", "label":"project"}]}),
+                    "workspace.rename" => {
+                        assert_eq!(req["params"]["label"], "project · w7");
+                        serde_json::json!({})
+                    }
+                    _ => panic!("unexpected call {method}"),
+                };
+                writeln!(conn, "{}", serde_json::json!({"id":req["id"], "result":result})).unwrap();
+            }
+            calls
+        });
+        let h = Herdr::at(&socket);
+        let cfg = tower_config::Config {
+            workspace_label: Some("<workspace_name> · <workspace_id>".into()),
+            ..Default::default()
+        };
+        let mut reconciler = crate::idlabels::Reconciler::default();
+        reconcile_workspace_labels(&mut reconciler, &h, "b", &[], false, &cfg, std::time::Instant::now());
+        assert_eq!(server.join().unwrap(), ["tab.list", "workspace.list", "workspace.rename"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// `config_log_lines` across a run of passes: each row is what the pass
     /// read and what it logs.

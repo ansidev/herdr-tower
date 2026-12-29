@@ -38,7 +38,7 @@
   - _Requirements: 2.2, 2.3, 2.4, 2.5_
 
 - [ ] 3. Connect the effective template to the supervisor.
-- [ ] 3.1 Pass the effective config value into workspace reconciliation.
+- [x] 3.1 Pass the effective config value into workspace reconciliation.
   - Replace the old prefix input with the resolved template at the existing supervisor call site.
   - Keep tab and pane inputs and behavior on their existing paths.
   - Observable completion: each supervisor reconciliation pass receives the configured template or the current default.
