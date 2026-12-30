@@ -111,7 +111,7 @@ Selected pattern: extend the existing config-to-supervisor-to-reconciler path. N
 | 2.2 | Avoid stacking active template | Planner | exact display label matcher | reconciliation |
 | 2.3 | Preserve names resembling formatting | Planner | exact display label matcher | reconciliation |
 | 2.4 | Do not strip prefix-only matches | Planner | exact display label matcher | reconciliation |
-| 2.5 | Prior custom format can remain after stopped change | Planner | no persisted prior-template state | restart/reconcile |
+| 2.5 | Recover workspace names after a stopped template change | Planner, Supervisor integration | last successfully applied template persisted per backend | restart/reconcile |
 | 3.1 | Convert unambiguous old prefix values | Config | legacy value resolver | config load |
 | 3.2 | Explain ambiguous old values and rename | Config, Docs | retired key/help text | migration |
 | 3.3 | Document default, placeholders, and name count | Docs | `docs/herdr.md` | user configuration |
