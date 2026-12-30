@@ -160,23 +160,27 @@ fn spawn_in_resolves_the_label_before_creating_the_tab() {
     .expect("spawn");
     assert_eq!(pane, "w2:pNEW");
     assert_eq!(f.params("tab.create")["workspace_id"], "w2");
+    let mut want = vec!["workspace.list", "tab.create"];
+    if tower_config::load().id_labels_enabled() {
+        want.push("pane.rename");
+    }
+    want.push("pane.send_input");
     assert_eq!(
         f.methods(),
-        vec![
-            "workspace.list",
-            "tab.create",
-            "pane.rename",
-            "pane.send_input"
-        ],
-        "the command must run in the new pane, once it is named"
+        want,
+        "the command must run in the new pane, after its optional name"
     );
     // The bare name goes into `tab.create` and stays; the pane's ID follows
-    // once herdr has said what it made.
+    // once herdr has said what it made and ID labels are enabled.
     assert_eq!(f.params("tab.create")["label"], "resume-claude-3");
-    assert_eq!(
-        f.params("pane.rename"),
-        json!({"pane_id": "w2:pNEW", "label": "[w2:pNEW] resume-claude-3"})
-    );
+    if tower_config::load().id_labels_enabled() {
+        assert_eq!(
+            f.params("pane.rename"),
+            json!({"pane_id": "w2:pNEW", "label": "[w2:pNEW] resume-claude-3"})
+        );
+    } else {
+        assert!(!f.methods().contains(&"pane.rename".to_string()));
+    }
 }
 
 /// A name is cosmetic: a server that refuses both renames still gets its
@@ -243,10 +247,14 @@ fn new_session_creates_a_background_workspace() {
     // The workspace and its first tab keep their names; the pane gets its ID.
     assert_eq!(f.params("workspace.create")["label"], "lab");
     assert!(!f.methods().contains(&"tab.rename".to_string()));
-    assert_eq!(
-        f.params("pane.rename"),
-        json!({"pane_id": "w7:p1", "label": "[w7:p1] lab"})
-    );
+    if tower_config::load().id_labels_enabled() {
+        assert_eq!(
+            f.params("pane.rename"),
+            json!({"pane_id": "w7:p1", "label": "[w7:p1] lab"})
+        );
+    } else {
+        assert!(!f.methods().contains(&"pane.rename".to_string()));
+    }
     assert!(!f.methods().contains(&"workspace.rename".to_string()));
 }
 

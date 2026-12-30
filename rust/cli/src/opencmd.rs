@@ -539,13 +539,17 @@ mod tests {
         // survives the start (checked against a live 0.9.1 server); the tab
         // keeps the plain name it was created with.
         assert!(!m.contains(&"tab.rename".to_string()), "{m:?}");
-        assert!(pos("pane.rename") < pos("agent.start"));
-        let name = f.params("tab.create")["label"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        assert_eq!(f.params("pane.rename")["pane_id"], "w2:pN");
-        assert_eq!(f.params("pane.rename")["label"], format!("[w2:pN] {name}"));
+        if tower_config::load().id_labels_enabled() {
+            assert!(pos("pane.rename") < pos("agent.start"));
+            let name = f.params("tab.create")["label"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(f.params("pane.rename")["pane_id"], "w2:pN");
+            assert_eq!(f.params("pane.rename")["label"], format!("[w2:pN] {name}"));
+        } else {
+            assert!(!m.contains(&"pane.rename".to_string()), "{m:?}");
+        }
         assert!(
             pos("agent.start") < pos("agent.prompt"),
             "the prompt waits for the agent"
@@ -594,7 +598,11 @@ mod tests {
         assert_eq!(f.params("workspace.create")["label"], "new");
         assert!(!m.contains(&"workspace.rename".to_string()), "{m:?}");
         assert!(!m.contains(&"tab.rename".to_string()), "{m:?}");
-        assert_eq!(f.params("pane.rename")["label"], "[w5:p1] new");
+        if tower_config::load().id_labels_enabled() {
+            assert_eq!(f.params("pane.rename")["label"], "[w5:p1] new");
+        } else {
+            assert!(!m.contains(&"pane.rename".to_string()), "{m:?}");
+        }
         assert!(!m.contains(&"agent.prompt".to_string()), "{m:?}");
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -1583,6 +1583,7 @@ mod tests {
     fn task_in_repo(name: &str) -> (tempfile::TempDir, tempfile::TempDir, tower_wt::Meta) {
         let git = |dir: &Path, a: &[&str]| {
             let ok = std::process::Command::new("git")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .arg("-C")
                 .arg(dir)
                 .args(a)

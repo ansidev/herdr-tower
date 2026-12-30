@@ -714,6 +714,7 @@ pub(crate) mod tests {
             d.path(),
             &["config", "user.email", "fixture@example.invalid"],
         );
+        git_run(d.path(), &["config", "commit.gpgsign", "false"]);
         std::fs::write(d.path().join("a.txt"), "hello\n").expect("write");
         git_run(d.path(), &["add", "."]);
         git_run(d.path(), &["commit", "-m", "init"]);

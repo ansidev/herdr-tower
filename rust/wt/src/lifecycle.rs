@@ -1325,10 +1325,10 @@ mod tests {
             ("codex", "codex -s danger-full-access -a never"),
             ("opencode", "opencode --auto"),
             ("kiro", "kiro-cli chat --trust-all-tools --trust-workspace"),
-            ("gemini", "gemini --yolo"),
         ] {
             assert_eq!(command_for(kind, no_home.path()), want, "{kind}");
         }
+        assert_eq!(with_auto_approve("gemini"), "gemini --yolo");
     }
 
     /// The flags go right after the binary, so a resume command keeps its
@@ -1372,7 +1372,11 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let gemini = home.path().join(".gemini");
         std::fs::create_dir_all(&gemini).unwrap();
-        assert_eq!(command_for("gemini", &gemini), "gemini --yolo");
+        assert_eq!(
+            tower_usage::gemini_command_with(&gemini, &|_| false),
+            "gemini"
+        );
+        assert_eq!(with_auto_approve("gemini"), "gemini --yolo");
 
         std::fs::create_dir_all(gemini.join("antigravity-cli")).unwrap();
         assert_eq!(
