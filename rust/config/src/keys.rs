@@ -110,7 +110,7 @@ pub const KEYS: &[Key] = &[
         name: "workspace_label",
         kind: Kind::Text,
         applies: "on the supervisor's next pass",
-        about: "workspace label template: <workspace_name> once, <workspace_id> any times (default `[<workspace_id>]<workspace_name>`)",
+        about: "workspace label template: $workspace_name once, $workspace_id any times (default `[$workspace_id]$workspace_name`)",
     },
     Key {
         name: "parallax",
@@ -290,7 +290,7 @@ mod tests {
             usage_tab: Some(true),
             id_labels: Some(true),
             workspace_label_prefix: Some("[team]".into()),
-            workspace_label: Some("[team] <workspace_name>".into()),
+            workspace_label: Some("[team] $workspace_name".into()),
             parallax: Some(true),
             update_check: Some(true),
             usage_guard_5h: Some("25".into()),

@@ -2002,7 +2002,7 @@ mod tests {
         let loops = LoopStore::new(&dir).unwrap();
         let mut reconciler = crate::idlabels::Reconciler::default();
         let default_cfg = tower_config::Config {
-            workspace_label: Some("[<workspace_id>] <workspace_name>".into()),
+            workspace_label: Some("[$workspace_id] $workspace_name".into()),
             ..Default::default()
         };
         let t0 = std::time::Instant::now();
@@ -2019,7 +2019,7 @@ mod tests {
 
         let mut reconciler = crate::idlabels::Reconciler::default();
         let configured_cfg = tower_config::Config {
-            workspace_label: Some("<workspace_name> [<workspace_id>]".into()),
+            workspace_label: Some("$workspace_name [$workspace_id]".into()),
             ..Default::default()
         };
         reconcile_workspace_labels(

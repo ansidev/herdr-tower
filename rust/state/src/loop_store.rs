@@ -422,19 +422,19 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let store = LoopStore::new(d.path()).unwrap();
         store
-            .set_workspace_label_template("b1", "[<workspace_id>] <workspace_name>")
+            .set_workspace_label_template("b1", "[$workspace_id] $workspace_name")
             .unwrap();
         store
-            .set_workspace_label_template("b2", "<workspace_name>")
+            .set_workspace_label_template("b2", "$workspace_name")
             .unwrap();
         let reopened = LoopStore::new(d.path()).unwrap();
         assert_eq!(
             reopened.workspace_label_template("b1").unwrap().as_deref(),
-            Some("[<workspace_id>] <workspace_name>")
+            Some("[$workspace_id] $workspace_name")
         );
         assert_eq!(
             reopened.workspace_label_template("b2").unwrap().as_deref(),
-            Some("<workspace_name>")
+            Some("$workspace_name")
         );
         assert_eq!(reopened.workspace_label_template("b3").unwrap(), None);
     }

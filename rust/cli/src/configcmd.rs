@@ -83,7 +83,7 @@ pub fn set(doc: &mut Value, name: &str, raw: &str) -> Result<&'static Key, Strin
             .matches(tower_config::WORKSPACE_NAME_PLACEHOLDER)
             .count();
         if count != 1 {
-            return Err("workspace_label must contain exactly one <workspace_name>".into());
+            return Err("workspace_label must contain exactly one $workspace_name".into());
         }
     }
     if !doc.is_object() {
@@ -381,7 +381,7 @@ mod tests {
     fn workspace_label_template_can_be_set_got_and_unset() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
-        let template = "[<workspace_id>] <workspace_name> (#<workspace_id>)";
+        let template = "[$workspace_id] $workspace_name (#$workspace_id)";
         run_in(&path, &["set", "workspace_label", template]).unwrap();
         assert_eq!(
             run_in(&path, &["get", "workspace_label"]).unwrap(),
@@ -393,7 +393,7 @@ mod tests {
         let cfg: Config = serde_json::from_value(read(&path).unwrap()).unwrap();
         assert_eq!(
             cfg.workspace_label().as_ref(),
-            "[<workspace_id>]<workspace_name>"
+            "[$workspace_id]$workspace_name"
         );
     }
 
@@ -401,10 +401,10 @@ mod tests {
     fn workspace_label_requires_exactly_one_name_placeholder() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
-        for template in ["[team]", "<workspace_name> <workspace_name>"] {
+        for template in ["[team]", "$workspace_name $workspace_name"] {
             let before = read(&path).unwrap();
             let error = run_in(&path, &["set", "workspace_label", template]).unwrap_err();
-            assert!(error.contains("<workspace_name>"), "{error}");
+            assert!(error.contains("$workspace_name"), "{error}");
             assert_eq!(read(&path).unwrap(), before);
         }
     }
@@ -414,8 +414,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         for template in [
-            "project: <workspace_name>",
-            "<workspace_id>/<workspace_name>/<workspace_id>",
+            "project: $workspace_name",
+            "$workspace_id/$workspace_name/$workspace_id",
         ] {
             run_in(&path, &["set", "workspace_label", template]).unwrap();
             let cfg: Config = serde_json::from_value(read(&path).unwrap()).unwrap();
@@ -627,7 +627,7 @@ mod tests {
     /// A valid value for each kind, as a person would type it.
     fn sample(name: &str, kind: keys::Kind) -> &'static str {
         if name == "workspace_label" {
-            return "<workspace_name> [<workspace_id>]";
+            return "$workspace_name [$workspace_id]";
         }
         match kind {
             keys::Kind::Text => "https://mac.tail.ts.net",

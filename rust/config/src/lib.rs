@@ -23,14 +23,14 @@ pub const DEFAULT_WAIT_RENOTIFY: Duration = Duration::from_secs(15 * 60);
 
 /// [`Config::workspace_label`] when nothing is set: the workspace ID in
 /// brackets before the name, the output the tower has always produced.
-pub const DEFAULT_WORKSPACE_LABEL: &str = "[<workspace_id>]<workspace_name>";
+pub const DEFAULT_WORKSPACE_LABEL: &str = "[$workspace_id]$workspace_name";
 
 /// The name placeholder every workspace label template must carry exactly
 /// once.
-pub const WORKSPACE_NAME_PLACEHOLDER: &str = "<workspace_name>";
+pub const WORKSPACE_NAME_PLACEHOLDER: &str = "$workspace_name";
 
 /// The workspace ID placeholder a template may repeat any number of times.
-pub const WORKSPACE_ID_PLACEHOLDER: &str = "<workspace_id>";
+pub const WORKSPACE_ID_PLACEHOLDER: &str = "$workspace_id";
 
 /// The shortest [`Config::wait_reminder`]: a reminder a few seconds after the
 /// first notification is only a duplicate of it.
@@ -69,7 +69,7 @@ pub struct Config {
     /// Prefix for reconciled workspace labels; unset keeps the workspace ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_label_prefix: Option<String>,
-    /// The workspace label template: `<workspace_name>` once, `<workspace_id>`
+    /// The workspace label template: `$workspace_name` once, `$workspace_id`
     /// any number of times, everything else literal. Unset resolves through
     /// [`Config::workspace_label`], which also adopts an unambiguous legacy
     /// `workspace_label_prefix`.
@@ -355,8 +355,8 @@ impl Config {
     ///
     /// An explicit `workspace_label` wins. Otherwise a stored
     /// `workspace_label_prefix` that holds neither placeholder converts to
-    /// `<old-prefix><workspace_name>`, preserving what the old setting meant;
-    /// a value already containing `<workspace_name>` or `<workspace_id>` is
+    /// `<old-prefix>$workspace_name`, preserving what the old setting meant;
+    /// a value already containing `$workspace_name` or `$workspace_id` is
     /// ambiguous under the new syntax and resolves to
     /// [`DEFAULT_WORKSPACE_LABEL`]. With neither key set, the default applies.
     pub fn workspace_label(&self) -> Cow<'_, str> {
@@ -912,37 +912,37 @@ mod tests {
 
     /// The workspace label template resolves while loading: unset is the
     /// documented default, a legacy `workspace_label_prefix` holding no
-    /// placeholder converts to `<old-prefix><workspace_name>`, a value that
+    /// placeholder converts to `<old-prefix>$workspace_name`, a value that
     /// already speaks the new placeholder syntax is ambiguous and falls back
     /// to the default, and an explicit `workspace_label` always wins.
     #[test]
     fn workspace_label_resolves_default_legacy_conversion_and_new_key() {
         let template = |body: &[u8]| parse_checked(body).0.workspace_label().into_owned();
         for (body, want) in [
-            (br#"{}"#.as_slice(), "[<workspace_id>]<workspace_name>"),
+            (br#"{}"#.as_slice(), "[$workspace_id]$workspace_name"),
             (
                 br#"{"workspace_label_prefix":"[team]"}"#.as_slice(),
-                "[team]<workspace_name>",
+                "[team]$workspace_name",
             ),
             (
                 br#"{"workspace_label_prefix":""}"#.as_slice(),
-                "<workspace_name>",
+                "$workspace_name",
             ),
             (
-                br#"{"workspace_label_prefix":"<workspace_name>"}"#.as_slice(),
-                "[<workspace_id>]<workspace_name>",
+                br#"{"workspace_label_prefix":"$workspace_name"}"#.as_slice(),
+                "[$workspace_id]$workspace_name",
             ),
             (
-                br#"{"workspace_label_prefix":"[<workspace_id>]"}"#.as_slice(),
-                "[<workspace_id>]<workspace_name>",
+                br#"{"workspace_label_prefix":"[$workspace_id]"}"#.as_slice(),
+                "[$workspace_id]$workspace_name",
             ),
             (
-                br#"{"workspace_label_prefix":"a <workspace_name> b"}"#.as_slice(),
-                "[<workspace_id>]<workspace_name>",
+                br#"{"workspace_label_prefix":"a $workspace_name b"}"#.as_slice(),
+                "[$workspace_id]$workspace_name",
             ),
             (
-                br#"{"workspace_label":"<workspace_name> @ <workspace_id>","workspace_label_prefix":"[team]"}"#.as_slice(),
-                "<workspace_name> @ <workspace_id>",
+                br#"{"workspace_label":"$workspace_name @ $workspace_id","workspace_label_prefix":"[team]"}"#.as_slice(),
+                "$workspace_name @ $workspace_id",
             ),
             (
                 br#"{"workspace_label":"","workspace_label_prefix":"[team]"}"#.as_slice(),

@@ -68,8 +68,8 @@ pub fn exempt_tabs<'a>(tabs: &'a [Tab], panes: &'a [Pane]) -> HashSet<&'a str> {
 }
 
 /// Render a workspace label template for one workspace: every
-/// `<workspace_id>` in the template text takes the workspace's ID, then the
-/// single `<workspace_name>` takes the normalized existing name. IDs are
+/// `$workspace_id` in the template text takes the workspace's ID, then the
+/// single `$workspace_name` takes the normalized existing name. IDs are
 /// substituted before the name is inserted, so name text that resembles a
 /// placeholder stays literal; all other template text is preserved verbatim.
 pub fn render_workspace_label(template: &str, workspace_id: &str, name: &str) -> String {
@@ -80,7 +80,7 @@ pub fn render_workspace_label(template: &str, workspace_id: &str, name: &str) ->
 
 /// The template a configured workspace label means: the text itself when it
 /// already is a template, a legacy `workspace_label_prefix` value — which
-/// carries no placeholder — as `<prefix><workspace_name>`, and
+/// carries no placeholder — as `<prefix>$workspace_name`, and
 /// [`tower_config::DEFAULT_WORKSPACE_LABEL`] when nothing is set.
 fn workspace_label_template(configured: Option<&str>) -> std::borrow::Cow<'_, str> {
     match configured {
@@ -97,7 +97,7 @@ fn workspace_label_template(configured: Option<&str>) -> std::borrow::Cow<'_, st
 
 /// The name a display label carries when it is exactly what `template`
 /// renders for `workspace_id`: the text between the template's two fixed
-/// sides, with every `<workspace_id>` expanded for this workspace. `None`
+/// sides, with every `$workspace_id` expanded for this workspace. `None`
 /// when the label is not a full match — sharing only the leading or only
 /// the trailing fixed text proves nothing, so a label that merely resembles
 /// generated output is never stripped.
@@ -418,8 +418,8 @@ mod tests {
             &ws,
             &[],
             &[],
-            Some("[<workspace_id>] <workspace_name>"),
-            Some("<workspace_name> [<workspace_id>]"),
+            Some("[$workspace_id] $workspace_name"),
+            Some("$workspace_name [$workspace_id]"),
             false,
         );
         assert_eq!(
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn configured_workspace_label_replaces_the_id_format_and_preserves_name() {
-        // A legacy prefix value means `<prefix><workspace_name>`; once applied,
+        // A legacy prefix value means `<prefix>$workspace_name`; once applied,
         // both fixed sides of the active template recognise the generated
         // label, so the same pass writes nothing.
         let ws = [workspace("w2", "[w2]project")];
@@ -468,10 +468,10 @@ mod tests {
 
     #[test]
     fn generated_workspace_label_is_recognized_by_both_template_sides() {
-        // `<workspace_name> [<workspace_id>]` applied once: the fixed text on
+        // `$workspace_name [$workspace_id]` applied once: the fixed text on
         // both sides of the name proves the label was generated, so repeated
         // reconciliation writes nothing.
-        let template = "<workspace_name> [<workspace_id>]";
+        let template = "$workspace_name [$workspace_id]";
         let ws = [workspace("w7", "api [w7]")];
         assert!(
             plan_with_label(&ws, &[], &[], None, Some(template), false).is_empty(),
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn partial_id_prefix_is_kept_when_the_template_does_not_fully_match() {
-        let template = "[<workspace_id>] <workspace_name> done";
+        let template = "[$workspace_id] $workspace_name done";
         let ws = [workspace("w2", "[w2] report")];
         let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
         assert_eq!(
@@ -507,11 +507,11 @@ mod tests {
 
     #[test]
     fn workspace_label_matching_only_the_prefix_keeps_the_whole_label() {
-        // `[team] <workspace_name> done`: `[team] report` shares the leading
+        // `[team] $workspace_name done`: `[team] report` shares the leading
         // fixed text but not the trailing one, so no full match exists and
         // the entire display label becomes name content — nothing is
         // stripped for sharing a prefix.
-        let template = "[team] <workspace_name> done";
+        let template = "[team] $workspace_name done";
         let ws = [workspace("w2", "[team] report")];
         let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
         assert_eq!(
@@ -529,8 +529,8 @@ mod tests {
         // substituted before the name is inserted, and a generated label is
         // recognised by both fixed sides, so neither pass re-reads the name.
         for name in [
-            "<workspace_id> literal",
-            "<workspace_name> nested",
+            "$workspace_id literal",
+            "$workspace_name nested",
             "[team] report",
         ] {
             let ws = [workspace("w2", name)];
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn dock_workspace_stays_plain_under_a_custom_template() {
-        let template = "<workspace_name> [<workspace_id>]";
+        let template = "$workspace_name [$workspace_id]";
         let docked = format!("[w9] {}", crate::dockcmd::LABEL);
         let ws = [workspace("w9", &docked)];
         let got = plan_with_label(&ws, &[], &[], None, Some(template), false);
@@ -580,18 +580,18 @@ mod tests {
     #[test]
     fn workspace_template_places_name_and_id_where_the_template_puts_them() {
         assert_eq!(
-            render_workspace_label("<workspace_name> · <workspace_id>", "w7", "api"),
+            render_workspace_label("$workspace_name · $workspace_id", "w7", "api"),
             "api · w7"
         );
-        // Zero `<workspace_id>` placeholders: the ID simply does not appear.
+        // Zero `$workspace_id` placeholders: the ID simply does not appear.
         assert_eq!(
-            render_workspace_label("repo: <workspace_name>!", "w7", "api"),
+            render_workspace_label("repo: $workspace_name!", "w7", "api"),
             "repo: api!"
         );
         // Literal text around the placeholders is preserved verbatim.
         assert_eq!(
             render_workspace_label(
-                "[<workspace_id>] <workspace_name> (was <workspace_id>)",
+                "[$workspace_id] $workspace_name (was $workspace_id)",
                 "w7",
                 "api",
             ),
@@ -603,7 +603,7 @@ mod tests {
     fn workspace_template_repeats_every_id_placeholder() {
         assert_eq!(
             render_workspace_label(
-                "<workspace_id>/<workspace_name>/<workspace_id>",
+                "$workspace_id/$workspace_name/$workspace_id",
                 "w3B",
                 "tower",
             ),
@@ -617,19 +617,19 @@ mod tests {
         // a name holding placeholder-like text is never re-scanned.
         assert_eq!(
             render_workspace_label(
-                "[<workspace_id>]<workspace_name>",
+                "[$workspace_id]$workspace_name",
                 "w2",
-                "<workspace_id> literal",
+                "$workspace_id literal",
             ),
-            "[w2]<workspace_id> literal"
+            "[w2]$workspace_id literal"
         );
         assert_eq!(
             render_workspace_label(
-                "<workspace_name>",
+                "$workspace_name",
                 "w2",
-                "<workspace_name> nested",
+                "$workspace_name nested",
             ),
-            "<workspace_name> nested"
+            "$workspace_name nested"
         );
     }
 
@@ -960,8 +960,8 @@ mod tests {
         let h = Herdr::at(&socket);
         let mut r = Reconciler::default();
         let t0 = Instant::now();
-        let old = "<workspace_id>|<workspace_name>";
-        let new = "<workspace_name>@<workspace_id>";
+        let old = "$workspace_id|$workspace_name";
+        let new = "$workspace_name@$workspace_id";
         let first = r.tick(&h, "retry", &[], false, Some(old), t0);
         assert!(first.is_empty(), "{first:?}");
         assert!(r.tick(&h, "retry", &[], false, Some(new), t0 + INTERVAL).len() > 0);
@@ -1031,8 +1031,8 @@ mod tests {
 
         let mut r = Reconciler::default();
         let t0 = Instant::now();
-        let old = "<workspace_id>|<workspace_name>";
-        let new = "<workspace_name>@<workspace_id>";
+        let old = "$workspace_id|$workspace_name";
+        let new = "$workspace_name@$workspace_id";
         // Both backends reconcile while the old template is configured.
         assert!(r.tick(&ha, "a", &[], false, Some(old), t0).is_empty());
         assert!(r.tick(&hb, "b", &[], false, Some(old), t0).is_empty());
