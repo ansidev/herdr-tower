@@ -49,9 +49,9 @@ placeholder are adopted as `<old-prefix><workspace_name>`; values containing
 either placeholder are ambiguous and resolve to the default. An explicit
 `workspace_label` takes precedence over a stored legacy prefix.
 
-If the template changes while the supervisor is stopped, labels created with a
-previous custom template may keep that format until the running supervisor can
-reconcile them; there is no persisted history of the prior template.
+The supervisor persists the last successfully applied template for each backend.
+If the template changes while it is stopped, the next reconciliation after restart
+uses that saved template to recover workspace names before applying the new format.
 
 This uses the existing ten-second reconcile, with one additional workspace-list
 read per server. The planner visits each workspace and tab once and only renames
