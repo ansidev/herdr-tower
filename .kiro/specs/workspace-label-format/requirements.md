@@ -6,8 +6,8 @@ Herdr Tower users need workspace labels to show both the existing workspace name
 
 ## Boundary Context
 - **In scope**: Config set/get/unset behavior; template placeholders and default format; workspace label reconciliation; handling existing generated labels; user-facing setting documentation.
-- **Out of scope**: Arbitrary expressions, conditional formatting, escaping placeholder-like literal text, tab and pane labels, and persisted history for template changes made while the supervisor is stopped.
-- **Adjacent expectations**: Workspace IDs and names come from Herdr. Changing the template while the supervisor is stopped may leave labels in the previous custom format. The former `workspace_label_prefix` setting is renamed; preserve or convert its stored value only when conversion is unambiguous, otherwise document the rename.
+- **Out of scope**: Arbitrary expressions, conditional formatting, escaping placeholder-like literal text, and tab and pane labels.
+- **Adjacent expectations**: Workspace IDs and names come from Herdr. Reconciliation shall recover labels from the last successfully applied template across supervisor restarts. The former `workspace_label_prefix` setting is renamed; preserve or convert its stored value only when conversion is unambiguous, otherwise document the rename.
 
 ## Requirements
 

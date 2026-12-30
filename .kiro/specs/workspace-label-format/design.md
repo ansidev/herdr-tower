@@ -91,10 +91,10 @@ Selected pattern: extend the existing config-to-supervisor-to-reconciler path. N
 
 - The planner receives the effective template, workspace ID, semantic name, and exact display label.
 - It forms the expected fixed text before and after the single name placeholder, expanding every ID placeholder for the current workspace.
-- If the exact display label matches those fixed portions, the middle is the existing generated name; otherwise, the full semantic label is treated as name content after existing known ID formatting is normalized.
+- If the exact display label matches those fixed portions, the middle is the existing generated name; otherwise, the full display label is treated as name content unless it matches the persisted last successfully applied template. The previous template is stored per backend so a template change across supervisor restarts recovers generated labels without stripping user name text.
 - The planner renders once and emits a rename only when the result differs from the exact display label.
 - A workspace whose semantic name is the tower's reserved dock label remains plain, as in the existing behavior. Tabs and panes continue through their current paths.
-- If a custom template is changed while the supervisor is stopped, the new template cannot prove which old custom text was generated; no old-template history is persisted. The label may therefore retain old custom formatting, as allowed by the requirements.
+- The last successfully applied template is persisted per backend. It advances only after workspace renames succeed, so failed renames keep the prior template available for the next reconciliation, including after restart.
 
 ## Requirements Traceability
 
