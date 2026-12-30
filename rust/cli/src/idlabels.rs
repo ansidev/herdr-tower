@@ -231,6 +231,21 @@ impl Reconciler {
     /// worth logging: a failure of a kind not logged before, once per
     /// supervisor — a rename that keeps failing is retried every interval,
     /// and saying so every interval would bury the log.
+    /// Seeds a backend's last successfully applied workspace template after a
+    /// supervisor restart. A value already held by this reconciler wins.
+    pub fn seed_workspace_label(&mut self, backend: &str, template: Option<String>) {
+        self.workspace_labels
+            .entry(backend.to_string())
+            .or_insert(template);
+    }
+
+    /// The last template whose workspace renames all succeeded for this backend.
+    pub fn workspace_label_template(&self, backend: &str) -> Option<&str> {
+        self.workspace_labels
+            .get(backend)
+            .and_then(Option::as_deref)
+    }
+
     pub fn tick(
         &mut self,
         h: &Herdr,
@@ -394,6 +409,26 @@ mod tests {
                 "no idle writes"
             );
         }
+    }
+
+    #[test]
+    fn workspace_label_change_after_restart_uses_persisted_template() {
+        let ws = [workspace("w2", "[w2] project")];
+        let got = plan_with_label(
+            &ws,
+            &[],
+            &[],
+            Some("[<workspace_id>] <workspace_name>"),
+            Some("<workspace_name> [<workspace_id>]"),
+            false,
+        );
+        assert_eq!(
+            got,
+            [Rename::Workspace {
+                workspace_id: "w2".into(),
+                label: "project [w2]".into(),
+            }]
+        );
     }
 
     #[test]

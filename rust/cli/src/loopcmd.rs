@@ -61,6 +61,7 @@ const FALLBACK_POLL: Duration = Duration::from_secs(2);
 /// Runs one supervisor label pass with the effective workspace template.
 fn reconcile_workspace_labels(
     reconciler: &mut crate::idlabels::Reconciler,
+    loops: &LoopStore,
     h: &Herdr,
     backend: &str,
     panes: &[Pane],
@@ -69,7 +70,31 @@ fn reconcile_workspace_labels(
     now: std::time::Instant,
 ) -> Vec<String> {
     let workspace_label = cfg.workspace_label();
-    reconciler.tick(h, backend, panes, enabled, Some(workspace_label.as_ref()), now)
+    let mut lines = Vec::new();
+    if reconciler.workspace_label_template(backend).is_none() {
+        match loops.workspace_label_template(backend) {
+            Ok(previous) => reconciler.seed_workspace_label(backend, previous),
+            Err(error) => lines.push(format!(
+                "id labels: workspace label history read failed: {error}"
+            )),
+        }
+    }
+    lines.extend(reconciler.tick(
+        h,
+        backend,
+        panes,
+        enabled,
+        Some(workspace_label.as_ref()),
+        now,
+    ));
+    if let Some(applied) = reconciler.workspace_label_template(backend) {
+        if let Err(error) = loops.set_workspace_label_template(backend, applied) {
+            lines.push(format!(
+                "id labels: workspace label history write failed: {error}"
+            ));
+        }
+    }
+    lines
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -817,6 +842,7 @@ fn supervise_logged(
                                 // first failure of each kind.
                                 for line in reconcile_workspace_labels(
                                     &mut id_labels,
+                                    loops,
                                     &h,
                                     &backend.id,
                                     &list,
@@ -1946,35 +1972,59 @@ mod tests {
             for _ in 0..8 {
                 let mut conn = listener.incoming().next().unwrap().unwrap();
                 let mut line = String::new();
-                BufReader::new(conn.try_clone().unwrap()).read_line(&mut line).unwrap();
+                BufReader::new(conn.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
                 let req: serde_json::Value = serde_json::from_str(&line).unwrap();
                 let method = req["method"].as_str().unwrap();
                 calls.push(method.to_string());
                 let result = match method {
                     "tab.list" => serde_json::json!({"tabs": []}),
-                    "workspace.list" => serde_json::json!({"workspaces": [{"workspace_id":"w7", "label":label}]}),
+                    "workspace.list" => {
+                        serde_json::json!({"workspaces": [{"workspace_id":"w7", "label":label}]})
+                    }
                     "workspace.rename" => {
                         label = req["params"]["label"].as_str().unwrap().to_string();
                         serde_json::json!({})
                     }
                     _ => panic!("unexpected call {method}"),
                 };
-                writeln!(conn, "{}", serde_json::json!({"id":req["id"], "result":result})).unwrap();
+                writeln!(
+                    conn,
+                    "{}",
+                    serde_json::json!({"id":req["id"], "result":result})
+                )
+                .unwrap();
             }
             (calls, label)
         });
         let h = Herdr::at(&socket);
+        let loops = LoopStore::new(&dir).unwrap();
         let mut reconciler = crate::idlabels::Reconciler::default();
-        let default_cfg = tower_config::Config::default();
+        let default_cfg = tower_config::Config {
+            workspace_label: Some("[<workspace_id>] <workspace_name>".into()),
+            ..Default::default()
+        };
         let t0 = std::time::Instant::now();
-        reconcile_workspace_labels(&mut reconciler, &h, "b", &[], false, &default_cfg, t0);
+        reconcile_workspace_labels(
+            &mut reconciler,
+            &loops,
+            &h,
+            "b",
+            &[],
+            false,
+            &default_cfg,
+            t0,
+        );
 
+        let mut reconciler = crate::idlabels::Reconciler::default();
         let configured_cfg = tower_config::Config {
-            workspace_label: Some("<workspace_name> · <workspace_id>".into()),
+            workspace_label: Some("<workspace_name> [<workspace_id>]".into()),
             ..Default::default()
         };
         reconcile_workspace_labels(
             &mut reconciler,
+            &loops,
             &h,
             "b",
             &[],
@@ -1984,6 +2034,7 @@ mod tests {
         );
         reconcile_workspace_labels(
             &mut reconciler,
+            &loops,
             &h,
             "b",
             &[],
@@ -1993,13 +2044,18 @@ mod tests {
         );
 
         let (calls, label) = server.join().unwrap();
-        assert_eq!(label, "project · w7");
+        assert_eq!(label, "project [w7]");
         assert_eq!(
             calls,
             [
-                "tab.list", "workspace.list", "workspace.rename",
-                "tab.list", "workspace.list", "workspace.rename",
-                "tab.list", "workspace.list",
+                "tab.list",
+                "workspace.list",
+                "workspace.rename",
+                "tab.list",
+                "workspace.list",
+                "workspace.rename",
+                "tab.list",
+                "workspace.list",
             ]
         );
         std::fs::remove_dir_all(dir).unwrap();

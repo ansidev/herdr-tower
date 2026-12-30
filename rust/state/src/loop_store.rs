@@ -31,6 +31,7 @@ pub const DEFAULT_LOOP_MESSAGE: &str =
 
 const FILE: &str = "loops.json";
 const MESSAGES_FILE: &str = "loop-messages.json";
+const WORKSPACE_LABELS_FILE: &str = "workspace-labels.json";
 const LOCK: &str = "loops.lock";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +164,39 @@ impl LoopStore {
 
     fn messages_path(&self) -> PathBuf {
         self.dir.join(MESSAGES_FILE)
+    }
+
+    fn workspace_labels_path(&self) -> PathBuf {
+        self.dir.join(WORKSPACE_LABELS_FILE)
+    }
+
+    pub fn workspace_label_template(&self, backend: &str) -> std::io::Result<Option<String>> {
+        Ok(self.read_workspace_labels()?.remove(backend))
+    }
+
+    pub fn set_workspace_label_template(
+        &self,
+        backend: &str,
+        template: &str,
+    ) -> std::io::Result<()> {
+        let _lock = LoopLock::acquire(&self.dir)?;
+        let mut labels = self.read_workspace_labels()?;
+        if labels.get(backend).is_some_and(|old| old == template) {
+            return Ok(());
+        }
+        labels.insert(backend.to_string(), template.to_string());
+        let body = serde_json::to_vec_pretty(&labels)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        write_atomic(&self.workspace_labels_path(), &body)
+    }
+
+    fn read_workspace_labels(&self) -> std::io::Result<BTreeMap<String, String>> {
+        match fs::read(self.workspace_labels_path()) {
+            Ok(body) => serde_json::from_slice(&body)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(e),
+        }
     }
 
     pub fn list(&self) -> std::io::Result<Vec<LoopLease>> {
@@ -381,6 +415,28 @@ mod tests {
         value.as_object_mut().unwrap().remove("message");
         let old: LoopLease = serde_json::from_value(value).unwrap();
         assert!(old.message.is_empty());
+    }
+
+    #[test]
+    fn workspace_label_templates_survive_reopening_and_are_backend_scoped() {
+        let d = tempfile::tempdir().unwrap();
+        let store = LoopStore::new(d.path()).unwrap();
+        store
+            .set_workspace_label_template("b1", "[<workspace_id>] <workspace_name>")
+            .unwrap();
+        store
+            .set_workspace_label_template("b2", "<workspace_name>")
+            .unwrap();
+        let reopened = LoopStore::new(d.path()).unwrap();
+        assert_eq!(
+            reopened.workspace_label_template("b1").unwrap().as_deref(),
+            Some("[<workspace_id>] <workspace_name>")
+        );
+        assert_eq!(
+            reopened.workspace_label_template("b2").unwrap().as_deref(),
+            Some("<workspace_name>")
+        );
+        assert_eq!(reopened.workspace_label_template("b3").unwrap(), None);
     }
 
     #[test]
