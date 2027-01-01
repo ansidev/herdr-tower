@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 
 const BIN = __HERDR_TOWER_BIN__;
 
-export const HerdrTower = async ({ client }) => {
+const HerdrTower = async ({ client }) => {
   // Outside a herdr pane there is no row to report to.
   if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_PANE_ID) return {};
 
@@ -45,13 +45,13 @@ export const HerdrTower = async ({ client }) => {
   let windowsLoaded = null;
   const windowOf = async (providerID, modelID) => {
     if (!windowsLoaded) {
-      windowsLoaded = client.config
-        .providers()
+      windowsLoaded = client.model
+        .list()
         .then((res) => {
-          for (const p of res?.data?.providers ?? []) {
-            for (const [id, m] of Object.entries(p.models ?? {})) {
-              const ctx = m?.limit?.context;
-              if (ctx > 0) windows.set(`${p.id}/${id}`, ctx);
+          for (const model of res?.data ?? []) {
+            const context = model?.limit?.context;
+            if (context > 0) {
+              windows.set(`${model.providerID}/${model.id}`, context);
             }
           }
         })
@@ -77,14 +77,15 @@ export const HerdrTower = async ({ client }) => {
       });
     },
 
-    event: async ({ event }) => {
-      const p = event.properties ?? {};
+    event: async (event) => {
+      const p = event.properties ?? event.data ?? {};
       switch (event.type) {
         case "session.created":
         case "session.updated":
-          noteSession(p.info);
+          noteSession(p.info ?? p);
           return;
         case "session.idle":
+        case "session.execution.succeeded":
           if (ours(p.sessionID)) send("stop", { session_id: p.sessionID });
           return;
         case "permission.asked": {
@@ -140,4 +141,33 @@ export const HerdrTower = async ({ client }) => {
       }
     },
   };
+};
+
+export default {
+  id: "herdr-tower",
+  async setup(ctx) {
+    if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_PANE_ID) return;
+
+    const hooks = await HerdrTower({ client: ctx });
+    await ctx.session.hook("prompt", async (event) => {
+      const session = await ctx.session
+        .get({ sessionID: event.sessionID })
+        .catch(() => undefined);
+      await hooks["chat.message"](
+        {
+          sessionID: event.sessionID,
+          model: session?.model ? { modelID: session.model.id } : undefined,
+        },
+        { parts: [{ type: "text", text: event.prompt?.text ?? "" }] },
+      );
+    });
+
+    const controller = new AbortController();
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        await hooks.event(event);
+      }
+    })();
+    return () => controller.abort();
+  },
 };
