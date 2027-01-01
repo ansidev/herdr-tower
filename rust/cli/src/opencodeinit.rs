@@ -101,6 +101,14 @@ mod tests {
         assert!(render("").contains(r#"const BIN = "herdr-tower";"#));
     }
 
+    #[test]
+    fn rendered_plugin_has_the_opencode_definition_contract() {
+        let js = render("/opt/herdr-tower");
+        assert!(js.contains("export default"));
+        assert!(js.contains("id: \"herdr-tower\""));
+        assert!(js.contains("setup(ctx)"));
+    }
+
     /// Installed once, then left alone; a moved binary rewrites it; a dry run
     /// writes nothing.
     #[test]
